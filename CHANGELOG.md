@@ -1,4 +1,9 @@
-# Changelog
+﻿# Changelog
+
+## 1.6.0
+
+- Replace workspace creation with a copy icon for the HTTPS clone URL of each repository.
+
 
 ## 1.5.0
 

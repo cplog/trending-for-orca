@@ -22,20 +22,9 @@ const sample = [
   repo('sample-labs/term-charts', 'Charts for the terminal, with no dependencies.', 'Go', 6120, 905)
 ]
 
-const context = {
-  agent: 'claude',
-  workspace: { id: 'w1', name: 'main' },
-  projects: [
-    { id: 'p1', name: 'my-app' },
-    { id: 'p2', name: 'my-site' }
-  ],
-  canCreate: true
-}
-
 const requests = {
   'trending.list': sample,
-  'workspace.language': { language: 'typescript', name: 'main' },
-  'actions.context': context
+  'workspace.language': { language: 'typescript', name: 'main' }
 }
 
 export default defineCheck({

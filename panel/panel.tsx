@@ -75,21 +75,10 @@ const workspace = atom<{ language: string | null; name: string | null }>({ langu
 const loading = atom(false)
 const error = atom<string | null>(null)
 const query = atom('')
-/** The repository whose actions are showing, and the agent action waiting for a confirmation. */
 const expanded = atom<string | null>(null)
 type Insight = { useCase: string; tryIt: string; source: string }
 const insight = atom<Insight | null>(null)
-const pending = atom<{ fullName: string } | null>(null)
-type ActionContext = {
-  agent: string
-  workspace: { id: string; name: string } | null
-  projects: { id: string; name: string }[]
-  canCreate: boolean
-}
-const actionContext = atom<ActionContext | null>(null)
-const tryProject = atom('')
-const starting = atom(false)
-const notice = atom<{ tone: 'success' | 'danger'; text: string } | null>(null)
+const feedback = atom<{ name: string; ok: boolean } | null>(null)
 
 /** The language to ask GitHub for: the workspace's when matching, else the chosen one. */
 const effectiveLang = () => {
@@ -149,45 +138,16 @@ function change(next: Partial<Filters>): void {
   void load()
 }
 
-/** Shows the confirmation for an agent action, with what it would act on. Nothing starts yet. */
-async function prepare(fullName: string): Promise<void> {
-  set(notice, null)
-  set(actionContext, null)
-  set(pending, { fullName })
+async function copyLink(name: string): Promise<void> {
   try {
-    const context: ActionContext = await plugin.request('actions.context', {}, { timeoutMs: 10000 })
-    set(actionContext, context)
-    if (!context.projects.some((p) => p.id === read(tryProject))) set(tryProject, context.projects[0]?.id ?? '')
-  } catch (e) {
-    set(pending, null)
-    set(notice, { tone: 'danger', text: e instanceof Error ? e.message : String(e) })
-  }
-}
-
-/** Runs the confirmed action. Only ever called from the Start or Create button. */
-async function confirm(): Promise<void> {
-  const action = read(pending)
-  const context = read(actionContext)
-  if (!action || !context || read(starting)) return
-  set(starting, true)
-  try {
-    const { name } = await plugin.request(
-      'workspace.try',
-      { fullName: action.fullName, projectId: read(tryProject) },
-      { timeoutMs: 120000 }
-    )
-    set(notice, { tone: 'success', text: `Created the workspace ${name} and started ${context.agent} in it.` })
-    set(pending, null)
-  } catch (e) {
-    set(notice, { tone: 'danger', text: e instanceof Error ? e.message : String(e) })
-  } finally {
-    set(starting, false)
+    await plugin.request('repository.copy', { fullName: name })
+    set(feedback, { name, ok: true })
+  } catch {
+    set(feedback, { name, ok: false })
   }
 }
 
 async function toggleExpanded(fullName: string): Promise<void> {
-  set(pending, null)
-  set(notice, null)
   set(insight, null)
   update(expanded, (current) => (current === fullName ? null : fullName))
   if (read(expanded) !== fullName) return
@@ -256,6 +216,7 @@ function RepoRows({ repos, fresh, gained, showLanguage }: { repos: Repo[]; fresh
                 </Row>
               </Box>
               <Row gap="none">
+                <IconButton icon="copy" size="sm" variant="ghost" label={`Copy Git link for ${r.fullName}`} onPress={() => void copyLink(r.fullName)} />
                 <IconButton
                   icon="star"
                   size="sm"
@@ -272,7 +233,8 @@ function RepoRows({ repos, fresh, gained, showLanguage }: { repos: Repo[]; fresh
                 />
               </Row>
             </Box>
-            {isOpen ? <Actions repo={r} /> : null}
+            {read(feedback)?.name === r.fullName ? <Text size="xs">{read(feedback)?.ok ? 'Copied' : 'Could not copy Git link'}</Text> : null}
+            {isOpen ? <Actions /> : null}
             <Separator />
           </Stack>
         )
@@ -281,14 +243,7 @@ function RepoRows({ repos, fresh, gained, showLanguage }: { repos: Repo[]; fresh
   )
 }
 
-/** The actions of one expanded repository. An agent starts only after the person confirms. */
-function Actions({ repo }: { repo: Repo }) {
-  const action = read(pending)
-  const context = read(actionContext)
-  const busy = read(starting)
-  const message = read(notice)
-  const mine = action?.fullName === repo.fullName ? action : null
-  const tryName = `try-${repo.fullName.split('/')[1]}`
+function Actions() {
   const idea = read(insight)
 
   return (
@@ -301,58 +256,7 @@ function Actions({ repo }: { repo: Repo }) {
           <Link href={idea.source}>Read the project docs</Link>
         </Stack>
       ) : null}
-      {!mine ? (
-        <Row gap="xs" wrap>
-          <Button size="sm" variant="outline" icon="branch" onPress={() => void prepare(repo.fullName)}>
-            Try in a workspace
-          </Button>
-        </Row>
-      ) : null}
 
-      {mine && !context ? <Skeleton shape="text" lines={2} label="Checking your workspaces" /> : null}
-
-      {mine && context ? (
-        <Callout tone="neutral" icon="branch" title="Try it in a new workspace">
-          {context.canCreate && context.projects.length > 0 ? (
-            <Stack gap="sm">
-              <Select
-                label="Project"
-                value={read(tryProject)}
-                options={context.projects.map((p) => ({ value: p.id, label: p.name }))}
-                onChange={(id) => set(tryProject, id)}
-              />
-              <Text size="sm">
-                {`Creates a new workspace named "${tryName}" in that project and starts ${context.agent} there to evaluate ${repo.fullName} for it. The agent is told not to change files. This uses your ${context.agent} account.`}
-              </Text>
-            </Stack>
-          ) : (
-            <Text size="sm">
-              {context.canCreate
-                ? 'Add a Git project to Orca first. The new workspace is created in one of your projects.'
-                : 'This Orca version cannot create workspaces from a plugin. Update Orca to use this.'}
-            </Text>
-          )}
-          <Row gap="xs">
-            <Button
-              size="sm"
-              variant="solid"
-              disabled={!context.canCreate || !read(tryProject) || busy}
-              onPress={() => void confirm()}
-            >
-              {busy ? 'Creating…' : 'Create workspace'}
-            </Button>
-            <Button size="sm" variant="ghost" disabled={busy} onPress={() => set(pending, null)}>
-              Cancel
-            </Button>
-          </Row>
-        </Callout>
-      ) : null}
-
-      {message ? (
-        <Callout tone={message.tone} title={message.tone === 'success' ? 'Started' : 'Could not start'}>
-          <Text size="sm">{message.text}</Text>
-        </Callout>
-      ) : null}
     </Stack>
   )
 }

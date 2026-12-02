@@ -12,13 +12,6 @@ const repo = {
   starsInPeriod: 5
 }
 const other = { ...repo, fullName: 'b/two', url: 'https://github.com/b/two', description: 'Second sample' }
-const context = {
-  agent: 'claude',
-  workspace: { id: 'w1', name: 'main' },
-  projects: [{ id: 'p1', name: 'my-app' }],
-  canCreate: true
-}
-
 const idea = { useCase: 'Compare two layouts.', tryIt: 'Sketch a sample settings screen.', source: 'https://github.com/a/one/blob/main/README.md' }
 function host(tried: unknown[], offline = false) {
   return mockHost({
@@ -29,29 +22,17 @@ function host(tried: unknown[], offline = false) {
         return fullName === 'a/one' ? idea : null
       },
       'workspace.language': { language: null, name: null },
-      'actions.context': context,
-      'workspace.try': (input: unknown) => {
-        tried.push(input)
-        return { name: 'try-one' }
-      }
+      'repository.copy': (input: unknown) => { tried.push(input); return {} }
     }
   })
 }
 
-test('a workspace is created only after the person confirms, and cancel creates nothing', async () => {
+test('the copy icon targets its repository directly', async () => {
   const tried: unknown[] = []
   const view = await mount(panel, { host: host(tried) })
-
-  await view.press({ label: 'Show actions for a/one' })
-  await view.press({ text: 'Try in a workspace' })
-  assert.ok(view.find({ text: /Creates a new workspace named "try-one"/ }))
-  await view.press({ text: 'Cancel' })
-  assert.deepEqual(tried, [], 'nothing is created before the confirmation')
-
-  await view.press({ text: 'Try in a workspace' })
-  await view.press({ text: 'Create workspace' })
-  assert.deepEqual(tried, [{ fullName: 'a/one', projectId: 'p1' }])
-  assert.ok(view.find({ text: /Created the workspace try-one/ }))
+  await view.press({ label: 'Copy Git link for b/two' })
+  assert.deepEqual(tried, [{ fullName: 'b/two' }])
+  assert.ok(view.find({ text: 'Copied' }))
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
@@ -65,7 +46,7 @@ test('only an expanded matching row shows a sourced usage idea', async () => {
   assert.ok(view.find({ text: 'Read the project docs' }))
   await view.press({ label: 'Show actions for b/two' })
   assert.equal(view.find({ text: idea.useCase }), null)
-  assert.ok(view.find({ text: 'Try in a workspace' }))
+  assert.ok(view.find({ label: 'Copy Git link for b/two' }))
   await view.unmount()
 })
 
@@ -73,8 +54,8 @@ test('an unreachable ideas feed does not disable the row action', async () => {
   const view = await mount(panel, { host: host([], true) })
   await view.press({ label: 'Show actions for a/one' })
   assert.equal(view.find({ text: 'What could I use this for?' }), null)
-  await view.press({ text: 'Try in a workspace' })
-  assert.ok(view.find({ text: 'Create workspace' }))
+  await view.press({ label: 'Copy Git link for a/one' })
+  assert.ok(view.find({ text: 'Copied' }))
   await view.unmount()
 })
 
